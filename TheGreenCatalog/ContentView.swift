@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct ContentView: View {
+
     var body: some View {
         TabView{
             Tab(Constants.homeString, systemImage: Constants.homeIconString){
@@ -20,7 +21,7 @@ struct ContentView: View {
                 Text("Favorite plant")
             }
             Tab(Constants.settingString, systemImage:Constants.settingIconString){
-                Text("setting")
+                Text("Settings")
             }
             
         }

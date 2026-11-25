@@ -10,10 +10,18 @@ import Foundation
 
 struct exploreView: View {
     
-    struct Plant: Codable, Identifiable {
+    struct PlantResponse: Decodable {
+        let data: [Plant]
+    }
+    
+    struct PlantImage: Decodable{
+        let thumbnail: URL?
+    }
+    
+    struct Plant: Decodable, Identifiable {
         let id: Int
         let name: String?
-        let image: String?
+        let image: PlantImage?
         let sunlight: [String]?
         let watering : String?
         
@@ -26,7 +34,17 @@ struct exploreView: View {
         }
     }
     
+    @State private var plants: [Plant] = []
+    @State private var isLoading = false
+    @State private var error: Error?
+    
+    @MainActor
     func getPlantData() async{
+        isLoading = true
+        error = nil
+        defer { isLoading = false }
+        
+        
         
     }
     
