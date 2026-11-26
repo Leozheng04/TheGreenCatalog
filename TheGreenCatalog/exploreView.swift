@@ -11,35 +11,24 @@ import Foundation
 struct exploreView: View {
     
 //    The schema
-    struct PlantResponse: Decodable {
-        let data: [Plant]
-    }
-    
-    struct PlantImage: Decodable{
-        let thumbnail: URL?
-    }
-    struct Plant: Decodable, Identifiable {
-        let id: Int
-        let name: String?
-        let image: PlantImage?
-        let sunlight: [String]?
-        let watering : String?
+    struct PlantIndex: Decodable, Identifiable {
+        let id: String
+        let slug: String?
+        let scientificName: String?
+        let difficulty: String?
         
-        enum CodingKeys: String, CodingKey {
-            case id
-            case name = "common_name"
-            case image =  "default_image"
-            case sunlight
-            case watering
+        var displayName: String? {
+            slug?.replacingOccurrences(of: "-", with: " ").capitalized ?? "Unknown"
         }
     }
     
-    @State private var plants: [Plant] = []
+    @State private var plants: [PlantIndex] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var featuredPlants: [Plant] = []
-
-    private let apikey: String = "sk-HAM76af885c550a1f20709"
+    
+    @State private var featuredPlants: [PlantIndex] = []
+    
+    let plantSolveBaseURL = "https://www.plantsolve.com/api/v1/plants"
     
     
     @MainActor
@@ -47,24 +36,11 @@ struct exploreView: View {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
-//        Bascially prepares our url endpoint to be fetched
-        guard var components = URLComponents(
-            string: "https://perenual.com/api/v2/species-list"
-        )
-        else {
+        
+        guard let url = URL(string: "\(plantSolveBaseURL)/index.json")else{
             errorMessage = "Invalid URL"
             return
         }
-//        Add in the APIkey to url components
-        components.queryItems = [
-            URLQueryItem(name: "key", value: apikey)
-        ]
-        
-        guard let url = components.url else{
-            errorMessage = "Could not use API to build URL"
-            return
-        }
-/*        After we have the URL we can make the request */
         do{
             let (data, response) = try await URLSession.shared.data(from: url)
             
@@ -73,12 +49,11 @@ struct exploreView: View {
                 throw URLError(.badServerResponse)
             }
             
-            let result = try JSONDecoder().decode(PlantResponse.self, from: data)
-            plants = result.data
-            featuredPlants = Array(result.data.prefix(3))
+            plants = try await JSONDecoder().decode([PlantIndex].self, from: data)
+            featuredPlants = Array(plants.prefix(3))
         }
         catch{
-            errorMessage = "\(error)"
+            errorMessage = error.localizedDescription
         }
     }
     
@@ -109,27 +84,27 @@ struct exploreView: View {
         }
     }
     // Plant Card
-    private func plantCard(plant: Plant) -> some View{
+    private func plantCard(plant: PlantIndex) -> some View{
         HStack(spacing: 18){
-            AsyncImage(url: plant.image?.thumbnail) { phase in
-                if let image = phase.image {
-                    image
-                        .resizable()
-                        .scaledToFill()
-                } else if phase.error != nil {
-                    Image(systemName: "leaf")
-                        .foregroundStyle(.green)
-                } else {
-                    ProgressView()
-                }
-            }
-                .frame(width: 100, height: 100)
-                .background(.green.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+//            AsyncImage(url: plant.image?.thumbnail) { phase in
+//                if let image = phase.image {
+//                    image
+//                        .resizable()
+//                        .scaledToFill()
+//                } else if phase.error != nil {
+//                    Image(systemName: "leaf")
+//                        .foregroundStyle(.green)
+//                } else {
+//                    ProgressView()
+//                }
+//            }
+//                .frame(width: 100, height: 100)
+//                .background(.green.opacity(0.12))
+//                .clipShape(RoundedRectangle(cornerRadius: 12))
             VStack{
                 Text("Name")
                     .bold()
-                Text(plant.name ?? "Unknown")
+                Text(plant.displayName ?? "Unknown")
                     .font(.subheadline)
             }
                 .frame(
@@ -139,21 +114,9 @@ struct exploreView: View {
                     alignment: .topLeading
                 )
             VStack{
-                Text("Watering")
+                Text("Difficulty")
                     .bold()
-                Text(plant.watering ?? "Unknown")
-                    .font(.subheadline)
-            }
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: 70,
-                    maxHeight: 70,
-                    alignment: .topLeading
-                )
-            VStack{
-                Text("Sunlight")
-                    .bold()
-                Text(plant.sunlight?.joined(separator: ", ") ?? "Unknown")
+                Text(plant.difficulty ?? "Unknown")
                     .font(.subheadline)
             }
                 .frame(
