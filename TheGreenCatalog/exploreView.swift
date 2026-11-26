@@ -86,7 +86,7 @@ struct exploreView: View {
         NavigationStack{
             VStack{
                 Text("")
-                Text("Featured plants")
+                Text("Featured Plants")
                     .font(.title2)
                     .bold()
 //                Testing
@@ -95,7 +95,11 @@ struct exploreView: View {
 //                    Text(featuredPlants[1].name ?? "Unknown plant")
 //                    Text(featuredPlants[2].name ?? "Unknown plant")
 //                }
-
+                VStack(spacing: 16){
+                        ForEach(featuredPlants){ plant in
+                            plantCard(plant: plant)
+                        }
+                }
             }
             .navigationTitle("Explore Plants")
             .logoImage()
@@ -104,8 +108,71 @@ struct exploreView: View {
             }
         }
     }
+    // Plant Card
+    private func plantCard(plant: Plant) -> some View{
+        HStack(spacing: 18){
+            AsyncImage(url: plant.image?.thumbnail) { phase in
+                if let image = phase.image {
+                    image
+                        .resizable()
+                        .scaledToFill()
+                } else if phase.error != nil {
+                    Image(systemName: "leaf")
+                        .foregroundStyle(.green)
+                } else {
+                    ProgressView()
+                }
+            }
+                .frame(width: 100, height: 100)
+                .background(.green.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            VStack{
+                Text("Name")
+                    .bold()
+                Text(plant.name ?? "Unknown")
+                    .font(.subheadline)
+            }
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: 70,
+                    maxHeight: 70,
+                    alignment: .topLeading
+                )
+            VStack{
+                Text("Watering")
+                    .bold()
+                Text(plant.watering ?? "Unknown")
+                    .font(.subheadline)
+            }
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: 70,
+                    maxHeight: 70,
+                    alignment: .topLeading
+                )
+            VStack{
+                Text("Sunlight")
+                    .bold()
+                Text(plant.sunlight?.joined(separator: ", ") ?? "Unknown")
+                    .font(.subheadline)
+            }
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: 70,
+                    maxHeight: 70,
+                    alignment: .topLeading
+                )
+        }
+        .padding()
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity)
+        .background(.green.opacity(0.07))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(.green.opacity(0.3), lineWidth: 1)
+        }
+    }
 }
-
 #Preview {
     exploreView()
 }
