@@ -22,37 +22,78 @@ struct exploreView: View {
         }
     }
     
-    @State private var plants: [PlantIndex] = []
+    struct PlantInfo: Decodable {
+        let featuredImage: String?
+    }
+    
+    @State private var plantIndexes: [PlantIndex] = []
+    @State private var featuredPlants: [PlantIndex] = []
+    @State private var featuredImageURLs: [String: URL] = [:]
     @State private var isLoading = false
     @State private var errorMessage: String?
-    
-    @State private var featuredPlants: [PlantIndex] = []
     
     let plantSolveBaseURL = "https://www.plantsolve.com/api/v1/plants"
     
     
     @MainActor
-    func getPlantData() async{
+    private func getPlantData() async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
-        
-        guard let url = URL(string: "\(plantSolveBaseURL)/index.json")else{
+
+        guard let indexURL = URL(
+            string: "\(plantSolveBaseURL)/index.json"
+        ) else {
             errorMessage = "Invalid URL"
             return
         }
-        do{
-            let (data, response) = try await URLSession.shared.data(from: url)
-            
+
+        do {
+            let (data, response) = try await URLSession.shared.data(from: indexURL)
+
             guard let httpResponse = response as? HTTPURLResponse,
                   (200..<300).contains(httpResponse.statusCode) else {
                 throw URLError(.badServerResponse)
             }
-            
-            plants = try await JSONDecoder().decode([PlantIndex].self, from: data)
-            featuredPlants = Array(plants.prefix(3))
-        }
-        catch{
+
+            let indexes = try JSONDecoder().decode([PlantIndex].self, from: data)
+            plantIndexes = indexes
+
+            let featured = Array(indexes.prefix(3))
+            featuredPlants = featured
+
+            let siteURL = URL(string: "https://www.plantsolve.com")!
+            var loadedImageURLs: [String: URL] = [:]
+
+            for plant in featured {
+                guard let slug = plant.slug,
+                      let detailURL = URL(
+                          string: "\(plantSolveBaseURL)/\(slug).json"
+                      ) else {
+                    continue
+                }
+
+                let (detailData, detailResponse) =
+                    try await URLSession.shared.data(from: detailURL)
+
+                guard let detailHTTPResponse = detailResponse as? HTTPURLResponse,
+                      (200..<300).contains(detailHTTPResponse.statusCode) else {
+                    continue
+                }
+
+                let info = try JSONDecoder().decode(
+                    PlantInfo.self,
+                    from: detailData
+                )
+
+                if let path = info.featuredImage,
+                   let imageURL = URL(string: path, relativeTo: siteURL)?.absoluteURL {
+                    loadedImageURLs[plant.id] = imageURL
+                }
+            }
+
+            featuredImageURLs = loadedImageURLs
+        } catch {
             errorMessage = error.localizedDescription
         }
     }
@@ -64,12 +105,6 @@ struct exploreView: View {
                 Text("Featured Plants")
                     .font(.title2)
                     .bold()
-//                Testing
-//                if featuredPlants.count >= 3 {
-//                    Text(featuredPlants[0].name ?? "Unknown plant")
-//                    Text(featuredPlants[1].name ?? "Unknown plant")
-//                    Text(featuredPlants[2].name ?? "Unknown plant")
-//                }
                 VStack(spacing: 16){
                         ForEach(featuredPlants){ plant in
                             plantCard(plant: plant)
@@ -86,21 +121,27 @@ struct exploreView: View {
     // Plant Card
     private func plantCard(plant: PlantIndex) -> some View{
         HStack(spacing: 18){
-//            AsyncImage(url: plant.image?.thumbnail) { phase in
-//                if let image = phase.image {
-//                    image
-//                        .resizable()
-//                        .scaledToFill()
-//                } else if phase.error != nil {
-//                    Image(systemName: "leaf")
-//                        .foregroundStyle(.green)
-//                } else {
-//                    ProgressView()
-//                }
-//            }
-//                .frame(width: 100, height: 100)
-//                .background(.green.opacity(0.12))
-//                .clipShape(RoundedRectangle(cornerRadius: 12))
+            if let imageURL = featuredImageURLs[plant.id] {
+                AsyncImage(url: imageURL) { phase in
+                    if let image = phase.image {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 100, height: 100)
+                            .clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        
+                    } else if phase.error != nil {
+                        Image(systemName: "leaf")
+                            .foregroundStyle(.green)
+                    } else {
+                        ProgressView()
+                    }
+                }
+            } else {
+                Image(systemName: "leaf")
+                    .foregroundStyle(.green)
+            }
             VStack{
                 Text("Name")
                     .bold()
