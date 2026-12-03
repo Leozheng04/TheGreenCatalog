@@ -31,8 +31,24 @@ struct exploreView: View {
     @State private var featuredImageURLs: [String: URL] = [:]
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var searchText = ""
     
     let plantSolveBaseURL = "https://www.plantsolve.com/api/v1/plants"
+    
+    private var searchResults: [PlantIndex] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !query.isEmpty else { return [] }
+
+        return plantIndexes.filter { plant in
+            let name = plant.displayName ?? ""
+            let scientificName = plant.scientificName ?? ""
+
+            return name.localizedCaseInsensitiveContains(query)
+                || scientificName.localizedCaseInsensitiveContains(query)
+        }
+    }
+    
     
     
     @MainActor
@@ -64,8 +80,7 @@ struct exploreView: View {
 
             let siteURL = URL(string: "https://www.plantsolve.com")!
             var loadedImageURLs: [String: URL] = [:]
-
-            for plant in featured {
+            for plant in indexes {
                 guard let slug = plant.slug,
                       let detailURL = URL(
                           string: "\(plantSolveBaseURL)/\(slug).json"
@@ -99,21 +114,37 @@ struct exploreView: View {
     }
     
     var body: some View {
-        NavigationStack{
-            VStack{
-                Text("")
-                Text("Featured Plants")
-                    .font(.title2)
-                    .bold()
-                VStack(spacing: 16){
-                        ForEach(featuredPlants){ plant in
-                            plantCard(plant: plant)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if !searchText.isEmpty {
+                        Text("Search Results")
+                            .font(.title2)
+                            .bold()
+
+                        if searchResults.isEmpty {
+                            Text("No plants found")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(searchResults) { plant in
+                                plantCard(plant: plant)
+                            }
                         }
+                    }
+                    Text("Featured Plants")
+                        .font(.title2)
+                        .bold()
+
+                    ForEach(featuredPlants) { plant in
+                        plantCard(plant: plant)
+                    }
                 }
+                .padding()
             }
             .navigationTitle("Explore Plants")
+            .searchable(text: $searchText, prompt: "Search plants")
             .logoImage()
-            .task{
+            .task {
                 await getPlantData()
             }
         }
