@@ -23,12 +23,49 @@ struct exploreView: View {
     }
     
     struct PlantInfo: Decodable {
+        struct Taxonomy: Decodable {
+            let sciName: String?
+        }
+
+        struct Care: Decodable {
+            let watering: String?
+            let placement: String?
+        }
+
+        struct Lighting: Decodable {
+            let description: String?
+            let sunlightHours: String?
+        }
+
         let featuredImage: String?
+        let metaDescription: String?
+        let taxonomy: Taxonomy?
+        let care: Care?
+        let lighting: Lighting?
+        let canonicalUrl: URL?
+
+        var imageURL: URL? {
+            let siteURL = URL(string: "https://www.plantsolve.com")
+            return featuredImage.flatMap { URL(string: $0, relativeTo: siteURL)?.absoluteURL }
+        }
+
+        var sunlight: String? {
+            lighting?.description ?? lighting?.sunlightHours ?? care?.placement
+        }
+
+        static func load(from url: URL) async throws -> Self {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard let response = response as? HTTPURLResponse,
+                  (200..<300).contains(response.statusCode) else {
+                throw URLError(.badServerResponse)
+            }
+            return try JSONDecoder().decode(Self.self, from: data)
+        }
     }
-    
+
     @State private var plantIndexes: [PlantIndex] = []
     @State private var featuredPlants: [PlantIndex] = []
-    @State private var featuredImageURLs: [String: URL] = [:]
+    @State private var plantInfoByID: [String: PlantInfo] = [:]
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var searchText = ""
@@ -78,36 +115,18 @@ struct exploreView: View {
             let featured = Array(indexes.prefix(3))
             featuredPlants = featured
 
-            let siteURL = URL(string: "https://www.plantsolve.com")!
-            var loadedImageURLs: [String: URL] = [:]
             for plant in indexes {
-                guard let slug = plant.slug,
-                      let detailURL = URL(
-                          string: "\(plantSolveBaseURL)/\(slug).json"
-                      ) else {
+                if Task.isCancelled { break }
+                guard plantInfoByID[plant.id] == nil,
+                      let slug = plant.slug,
+                      let detailURL = URL(string: "\(plantSolveBaseURL)/\(slug).json") else {
                     continue
                 }
 
-                let (detailData, detailResponse) =
-                    try await URLSession.shared.data(from: detailURL)
-
-                guard let detailHTTPResponse = detailResponse as? HTTPURLResponse,
-                      (200..<300).contains(detailHTTPResponse.statusCode) else {
-                    continue
-                }
-
-                let info = try JSONDecoder().decode(
-                    PlantInfo.self,
-                    from: detailData
-                )
-
-                if let path = info.featuredImage,
-                   let imageURL = URL(string: path, relativeTo: siteURL)?.absoluteURL {
-                    loadedImageURLs[plant.id] = imageURL
+                if let info = try? await PlantInfo.load(from: detailURL) {
+                    plantInfoByID[plant.id] = info
                 }
             }
-
-            featuredImageURLs = loadedImageURLs
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -151,63 +170,197 @@ struct exploreView: View {
     }
     // Plant Card
     private func plantCard(plant: PlantIndex) -> some View{
-        HStack(spacing: 18){
-            if let imageURL = featuredImageURLs[plant.id] {
-                AsyncImage(url: imageURL) { phase in
-                    if let image = phase.image {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 100, height: 100)
-                            .clipped()
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        
-                    } else if phase.error != nil {
-                        Image(systemName: "leaf")
-                            .foregroundStyle(.green)
-                    } else {
-                        ProgressView()
+        NavigationLink {
+            PlantDetailView(
+                plant: plant,
+                cachedInfo: plantInfoByID[plant.id],
+                apiBaseURL: plantSolveBaseURL
+            )
+        } label: {
+            HStack(spacing: 18){
+                if let imageURL = plantInfoByID[plant.id]?.imageURL {
+                    AsyncImage(url: imageURL) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 100, height: 100)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        } else if phase.error != nil {
+                            Image(systemName: "leaf")
+                                .foregroundStyle(.green)
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                } else {
+                    Image(systemName: "leaf")
+                        .foregroundStyle(.green)
+                }
+                VStack{
+                    Text("Name")
+                        .bold()
+                    Text(plant.displayName ?? "Unknown")
+                        .font(.subheadline)
+                }
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: 70,
+                        maxHeight: 70,
+                        alignment: .topLeading
+                    )
+                VStack{
+                    Text("Difficulty")
+                        .bold()
+                    Text(plant.difficulty ?? "Unknown")
+                        .font(.subheadline)
+                }
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: 70,
+                        maxHeight: 70,
+                        alignment: .topLeading
+                    )
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding()
+            .contentShape(Rectangle())
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity)
+            .background(.green.opacity(0.07))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(.green.opacity(0.3), lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct PlantDetailView: View {
+    let plant: exploreView.PlantIndex
+    let cachedInfo: exploreView.PlantInfo?
+    let apiBaseURL: String
+
+    @State private var loadedInfo: exploreView.PlantInfo?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+
+    private var plantInfo: exploreView.PlantInfo? {
+        loadedInfo ?? cachedInfo
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let imageURL = plantInfo?.imageURL {
+                    AsyncImage(url: imageURL) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 240)
+                                .clipped()
+                        } else if phase.error != nil {
+                            imagePlaceholder
+                        } else {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 240)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(plant.displayName ?? "Unknown")
+                        .font(.largeTitle.bold())
+                    Text(plantInfo?.taxonomy?.sciName ?? plant.scientificName ?? "Scientific name unavailable")
+                        .font(.subheadline.italic())
+                        .foregroundStyle(.secondary)
+                }
+
+                if let plantInfo {
+                    detailSection(title: "Description", text: plantInfo.metaDescription)
+                    detailSection(title: "Watering", text: plantInfo.care?.watering)
+                    detailSection(title: "Sunlight", text: plantInfo.sunlight)
+
+                    if let url = plantInfo.canonicalUrl {
+                        Link("Plant care data from PlantSolve", destination: url)
+                            .font(.footnote)
+                    }
+                } else if isLoading {
+                    ProgressView("Loading plant information…")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if let errorMessage {
+                    ContentUnavailableView {
+                        Label("Couldn’t load plant information", systemImage: "leaf")
+                    } description: {
+                        Text(errorMessage)
+                    } actions: {
+                        Button("Try Again") {
+                            Task { await loadPlantInfo() }
+                        }
                     }
                 }
-            } else {
-                Image(systemName: "leaf")
-                    .foregroundStyle(.green)
             }
-            VStack{
-                Text("Name")
-                    .bold()
-                Text(plant.displayName ?? "Unknown")
-                    .font(.subheadline)
-            }
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: 70,
-                    maxHeight: 70,
-                    alignment: .topLeading
-                )
-            VStack{
-                Text("Difficulty")
-                    .bold()
-                Text(plant.difficulty ?? "Unknown")
-                    .font(.subheadline)
-            }
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: 70,
-                    maxHeight: 70,
-                    alignment: .topLeading
-                )
+            .padding()
         }
-        .padding()
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .frame(maxWidth: .infinity)
-        .background(.green.opacity(0.07))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(.green.opacity(0.3), lineWidth: 1)
+        .navigationTitle(plant.displayName ?? "Plant")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await loadPlantInfo()
+        }
+    }
+
+    private var imagePlaceholder: some View {
+        Image(systemName: "leaf")
+            .font(.largeTitle)
+            .foregroundStyle(.green)
+            .frame(maxWidth: .infinity)
+            .frame(height: 240)
+            .background(.green.opacity(0.08))
+    }
+
+    private func detailSection(title: String, text: String?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.title3.bold())
+            Text(text ?? "Information unavailable.")
+                .font(.body)
+                .foregroundStyle(text == nil ? .secondary : .primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @MainActor
+    private func loadPlantInfo() async {
+        guard plantInfo == nil else { return }
+
+        guard let slug = plant.slug,
+              let url = URL(string: "\(apiBaseURL)/\(slug).json") else {
+            errorMessage = "This plant does not have a valid API address."
+            isLoading = false
+            return
+        }
+
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            loadedInfo = try await exploreView.PlantInfo.load(from: url)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }
+
 #Preview {
     exploreView()
 }
