@@ -11,7 +11,7 @@ import Foundation
 struct exploreView: View {
     
 //    The schema
-    struct PlantIndex: Decodable, Identifiable {
+    struct PlantIndex: Codable, Identifiable {
         let id: String
         let slug: String?
         let scientificName: String?
@@ -70,7 +70,7 @@ struct exploreView: View {
     @State private var errorMessage: String?
     @State private var searchText = ""
     
-    let plantSolveBaseURL = "https://www.plantsolve.com/api/v1/plants"
+    fileprivate static let plantSolveBaseURL = "https://www.plantsolve.com/api/v1/plants"
     
     private var searchResults: [PlantIndex] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -95,7 +95,7 @@ struct exploreView: View {
         defer { isLoading = false }
 
         guard let indexURL = URL(
-            string: "\(plantSolveBaseURL)/index.json"
+            string: "\(Self.plantSolveBaseURL)/index.json"
         ) else {
             errorMessage = "Invalid URL"
             return
@@ -119,7 +119,7 @@ struct exploreView: View {
                 if Task.isCancelled { break }
                 guard plantInfoByID[plant.id] == nil,
                       let slug = plant.slug,
-                      let detailURL = URL(string: "\(plantSolveBaseURL)/\(slug).json") else {
+                      let detailURL = URL(string: "\(Self.plantSolveBaseURL)/\(slug).json") else {
                     continue
                 }
 
@@ -146,7 +146,7 @@ struct exploreView: View {
                                 .foregroundStyle(.secondary)
                         } else {
                             ForEach(searchResults) { plant in
-                                plantCard(plant: plant)
+                                PlantCard(plant: plant, cachedInfo: plantInfoByID[plant.id])
                             }
                         }
                     }
@@ -155,7 +155,7 @@ struct exploreView: View {
                         .bold()
 
                     ForEach(featuredPlants) { plant in
-                        plantCard(plant: plant)
+                        PlantCard(plant: plant, cachedInfo: plantInfoByID[plant.id])
                     }
                 }
                 .padding()
@@ -168,17 +168,68 @@ struct exploreView: View {
             }
         }
     }
-    // Plant Card
-    private func plantCard(plant: PlantIndex) -> some View{
+}
+
+private struct SavedPlant: Codable, Identifiable {
+    let plant: exploreView.PlantIndex
+    var imageURL: URL?
+
+    var id: String { plant.id }
+}
+
+private struct PlantFavorites: DynamicProperty {
+    @AppStorage("favoritePlants") private var data = Data()
+
+    var plants: [SavedPlant] {
+        get { (try? JSONDecoder().decode([SavedPlant].self, from: data)) ?? [] }
+        nonmutating set {
+            if let encoded = try? JSONEncoder().encode(newValue) {
+                data = encoded
+            }
+        }
+    }
+}
+
+struct FavoritesView: View {
+    private var favorites = PlantFavorites()
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if favorites.plants.isEmpty {
+                    ContentUnavailableView(
+                        "No favorites yet",
+                        systemImage: "heart",
+                        description: Text("Tap the heart on a plant’s detail page to save it here.")
+                    )
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 16) {
+                            ForEach(favorites.plants) { favorite in
+                                PlantCard(plant: favorite.plant, savedImageURL: favorite.imageURL)
+                            }
+                        }
+                        .padding()
+                    }
+                }
+            }
+            .navigationTitle("Favorites")
+            .logoImage()
+        }
+    }
+}
+
+private struct PlantCard: View {
+    let plant: exploreView.PlantIndex
+    var cachedInfo: exploreView.PlantInfo? = nil
+    var savedImageURL: URL? = nil
+
+    var body: some View {
         NavigationLink {
-            PlantDetailView(
-                plant: plant,
-                cachedInfo: plantInfoByID[plant.id],
-                apiBaseURL: plantSolveBaseURL
-            )
+            PlantDetailView(plant: plant, cachedInfo: cachedInfo)
         } label: {
             HStack(spacing: 18){
-                if let imageURL = plantInfoByID[plant.id]?.imageURL {
+                if let imageURL = cachedInfo?.imageURL ?? savedImageURL {
                     AsyncImage(url: imageURL) { phase in
                         if let image = phase.image {
                             image
@@ -244,7 +295,26 @@ struct exploreView: View {
 private struct PlantDetailView: View {
     let plant: exploreView.PlantIndex
     let cachedInfo: exploreView.PlantInfo?
-    let apiBaseURL: String
+    private var favorites = PlantFavorites()
+
+    init(plant: exploreView.PlantIndex, cachedInfo: exploreView.PlantInfo?) {
+        self.plant = plant
+        self.cachedInfo = cachedInfo
+    }
+
+    private var isFavorite: Bool {
+        favorites.plants.contains { $0.id == plant.id }
+    }
+
+    private func toggleFavorite() {
+        var plants = favorites.plants
+        if let index = plants.firstIndex(where: { $0.id == plant.id }) {
+            plants.remove(at: index)
+        } else {
+            plants.append(SavedPlant(plant: plant, imageURL: plantInfo?.imageURL))
+        }
+        favorites.plants = plants
+    }
 
     @State private var loadedInfo: exploreView.PlantInfo?
     @State private var isLoading = true
@@ -313,6 +383,15 @@ private struct PlantDetailView: View {
         }
         .navigationTitle(plant.displayName ?? "Plant")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: toggleFavorite) {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .foregroundStyle(.red)
+                }
+                .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
+            }
+        }
         .task {
             await loadPlantInfo()
         }
@@ -343,7 +422,7 @@ private struct PlantDetailView: View {
         guard plantInfo == nil else { return }
 
         guard let slug = plant.slug,
-              let url = URL(string: "\(apiBaseURL)/\(slug).json") else {
+              let url = URL(string: "\(exploreView.plantSolveBaseURL)/\(slug).json") else {
             errorMessage = "This plant does not have a valid API address."
             isLoading = false
             return
@@ -354,7 +433,16 @@ private struct PlantDetailView: View {
         defer { isLoading = false }
 
         do {
-            loadedInfo = try await exploreView.PlantInfo.load(from: url)
+            let info = try await exploreView.PlantInfo.load(from: url)
+            loadedInfo = info
+
+            var plants = favorites.plants
+            if let index = plants.firstIndex(where: { $0.id == plant.id }),
+               let imageURL = info.imageURL,
+               plants[index].imageURL != imageURL {
+                plants[index].imageURL = imageURL
+                favorites.plants = plants
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

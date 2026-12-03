@@ -18,7 +18,7 @@ struct ContentView: View {
                 exploreView()
             }
             Tab(Constants.favoriteString, systemImage: Constants.favoriteIconString){
-                Text("Favorite plant")
+                FavoritesView()
             }
             Tab(Constants.settingString, systemImage:Constants.settingIconString){
                 Text("Settings")

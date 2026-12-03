@@ -11,7 +11,7 @@ import SwiftUI
 struct Constants{
     static let homeString = "Home"
     static let exploreString = "Explore"
-    static let favoriteString = "Favorite"
+    static let favoriteString = "Favorites"
     static let settingString = "Setting"
     
     static let homeIconString = "house"
