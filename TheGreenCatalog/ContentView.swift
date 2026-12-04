@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @AppStorage("appAppearance") private var appearance = AppAppearance.system
 
     var body: some View {
         TabView{
@@ -21,10 +22,11 @@ struct ContentView: View {
                 FavoritesView()
             }
             Tab(Constants.settingString, systemImage:Constants.settingIconString){
-                Text("Settings")
+                SettingsView(appearance: $appearance)
             }
             
         }
+        .preferredColorScheme(appearance.colorScheme)
     }
 }
 

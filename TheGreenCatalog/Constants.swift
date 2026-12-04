@@ -12,7 +12,7 @@ struct Constants{
     static let homeString = "Home"
     static let exploreString = "Explore"
     static let favoriteString = "Favorites"
-    static let settingString = "Setting"
+    static let settingString = "Settings"
     
     static let homeIconString = "house"
     static let exploreIconString = "leaf.circle"
